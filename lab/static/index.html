@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SQL Index Lab — PostgreSQL</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="brand-text">
+          <h1>SQL Index Lab</h1>
+          <p>PostgreSQL 16 · индексы и планы запросов</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="db-status" class="status-chip status-loading" title="Состояние подключения к PostgreSQL">
+          <span class="status-dot"></span><span id="db-status-text">подключение…</span>
+        </span>
+        <button id="sandbox-btn" class="btn btn-ghost" type="button">Свободный режим</button>
+        <button id="schema-btn" class="btn btn-ghost" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2c4.4 0 8 1.1 8 2.5S14.4 7 10 7 2 5.9 2 4.5 5.6 2 10 2Zm8 5.8c0 1.4-3.6 2.5-8 2.5s-8-1.1-8-2.5M18 12.3c0 1.4-3.6 2.5-8 2.5s-8-1.1-8-2.5M2 4.5v11c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-11"/></svg>
+          Схема БД
+        </button>
+        <button id="reset-btn" class="btn btn-danger-ghost" type="button">Сбросить индексы</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <section class="progress-card" aria-label="Прогресс">
+          <div class="progress-head">
+            <span class="progress-label">Прогресс</span>
+            <span id="progress-count" class="progress-count">0 / 10</span>
+          </div>
+          <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+          <p id="progress-note" class="progress-note">Начните с первого задания — остальное подскажет план.</p>
+        </section>
+
+        <nav id="task-list" class="task-list" aria-label="Задания"></nav>
+
+        <section class="sidebar-note">
+          <h3>Как это работает</h3>
+          <p>Индексы сохраняются между заданиями. Если старый индекс сбивает план, нажмите «Сбросить индексы» — удалятся все индексы, созданные в заданиях.</p>
+        </section>
+      </aside>
+
+      <main id="workspace" class="workspace" aria-live="polite">
+        <div class="loading-card">
+          <div class="spinner"></div>
+          <p>Подключаемся к PostgreSQL…</p>
+          <span>Первый старт базы занимает несколько минут: генерируются 15 млн строк.</span>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div id="schema-overlay" class="overlay" hidden></div>
+  <aside id="schema-drawer" class="drawer" aria-label="Схема базы данных" hidden>
+    <div class="drawer-head">
+      <div>
+        <h2>Схема БД</h2>
+        <p>7 таблиц · только PK/UNIQUE индексы на старте</p>
+      </div>
+      <button id="schema-close" class="icon-btn" type="button" aria-label="Закрыть схему">×</button>
+    </div>
+    <div class="drawer-tools">
+      <label class="filter-label" for="schema-filter">Фильтр по таблице или колонке</label>
+      <input id="schema-filter" type="search" placeholder="orders, email, created_at" aria-label="Фильтр по схеме">
+    </div>
+    <div id="schema-content" class="schema-content"></div>
+  </aside>
+
+  <div id="modal-overlay" class="overlay" hidden></div>
+  <div id="confirm-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
+    <h2 id="confirm-title">Сбросить индексы?</h2>
+    <p>Будут удалены все индексы, созданные в заданиях. Первичные ключи и UNIQUE-ограничения останутся на месте.</p>
+    <div class="modal-actions">
+      <button id="confirm-cancel" class="btn btn-ghost" type="button">Отмена</button>
+      <button id="confirm-reset" class="btn btn-danger" type="button">Удалить индексы</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

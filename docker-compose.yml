@@ -1,0 +1,76 @@
+name: learning-sql
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: learning_sql_db
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - effective_cache_size=2GB
+      - -c
+      - work_mem=32MB
+      - -c
+      - maintenance_work_mem=768MB
+      - -c
+      - max_parallel_workers_per_gather=2
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    shm_size: 512mb
+    healthcheck:
+      # TCP-проверка: во время initdb временный сервер слушает только unix-socket,
+      # поэтому TCP становится доступен лишь после завершения всех init-скриптов.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U shop -d shop"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  lab:
+    build:
+      context: ./lab
+      network: host
+    container_name: learning_sql_lab
+    environment:
+      DATABASE_URL: postgresql+psycopg://shop:shop@db:5432/shop
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  jupyter:
+    build:
+      context: ./jupyter
+      network: host
+    container_name: learning_sql_jupyter
+    environment:
+      DATABASE_URL: postgresql+psycopg://shop:shop@db:5432/shop
+    ports:
+      - "127.0.0.1:8888:8888"
+    volumes:
+      - ./notebooks:/home/jovyan/work
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - jupyter
+      - lab
+      - --ip=0.0.0.0
+      - --port=8888
+      - --no-browser
+      - --ServerApp.root_dir=/home/jovyan/work
+      - --IdentityProvider.token=
+      - --ServerApp.password=
+
+volumes:
+  pgdata:
