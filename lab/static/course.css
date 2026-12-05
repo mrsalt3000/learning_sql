@@ -150,6 +150,7 @@ h4 { font-size: 15px; line-height: 1.3; }
 .lead { color: var(--muted); font-size: 16.5px; max-width: 70ch; }
 .muted { color: var(--muted); }
 .hint { color: var(--muted); font-size: 13px; }
+.glossary-hint { margin-top: 8px; }
 
 .btn {
   display: inline-flex;
@@ -477,6 +478,41 @@ h4 { font-size: 15px; line-height: 1.3; }
 .rich dl { margin: 0; }
 .rich dt { margin-top: 12px; }
 .rich dd { margin: 3px 0 0 0; color: var(--muted); }
+
+.term {
+  border-bottom: 1px dotted var(--accent);
+  cursor: help;
+  border-radius: 3px;
+}
+.term:hover,
+.term:focus {
+  color: var(--accent);
+  background: var(--accent-dim);
+  outline: none;
+}
+.term-tip {
+  position: fixed;
+  z-index: 100;
+  width: min(360px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border: 1px solid #3b4d67;
+  border-radius: 12px;
+  background: #0b1526;
+  color: var(--text);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  font-size: 12.5px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.term-tip strong {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.term-tip p { margin: 0 0 6px; }
+.term-tip p:last-child { margin-bottom: 0; }
+.term-tip b { color: #dbeafe; }
 
 .check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .check-list li { position: relative; padding-left: 22px; color: #cbd8e5; font-size: 14px; }

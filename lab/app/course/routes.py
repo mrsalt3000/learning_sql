@@ -14,6 +14,7 @@ from . import db as course_db
 from . import tasks as task_bank
 from . import theory as theory_pages
 from .content import (
+    HOVER_TERMS,
     LEVELS,
     LEVEL_LABELS,
     MODULES,
@@ -33,6 +34,7 @@ templates.env.globals.update(
     LEVEL_LABELS=LEVEL_LABELS,
     TYPE_LABELS=TYPE_LABELS,
     SCHEMAS=SCHEMAS,
+    HOVER_TERMS=HOVER_TERMS,
     stats=task_bank.stats(),
 )
 

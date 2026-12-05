@@ -15,6 +15,151 @@
     return body;
   }
 
+  const glossaryNode = document.getElementById("course-glossary");
+  const GLOSSARY = glossaryNode ? JSON.parse(glossaryNode.textContent) : {};
+  const termMap = new Map(
+    Object.keys(GLOSSARY).map((key) => [key.toLowerCase(), key])
+  );
+  const termPattern = new RegExp(
+    `(?<![\\p{L}\\p{N}_])(${Object.keys(GLOSSARY)
+      .sort((a, b) => b.length - a.length)
+      .map((key) => key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("|")})(?![\\p{L}\\p{N}_])`,
+    "giu"
+  );
+
+  function applyGlossary(scope) {
+    const roots = scope
+      ? [scope]
+      : Array.from(document.querySelectorAll(
+        ".rich:not([data-glossary]), " +
+        ".check-list:not([data-glossary]), " +
+        ".theory-hero p:not([data-glossary]), " +
+        ".theory-main h2:not([data-glossary]), " +
+        ".task-head .lead:not([data-glossary])"
+      ));
+    if (!roots.length) return;
+
+    for (const root of roots) {
+      if (!root || root.dataset.glossary === "1") continue;
+      const seen = new Set();
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          const parent = node.parentElement;
+          if (!parent) return NodeFilter.FILTER_REJECT;
+          if (parent.closest("pre, code, a, button, summary, .term, .copy-btn, script, style, textarea")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          if (!node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+
+      const nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+
+      for (const node of nodes) {
+        const text = node.nodeValue;
+        let last = 0;
+        let match;
+        let fragment = null;
+        termPattern.lastIndex = 0;
+
+        while ((match = termPattern.exec(text)) !== null) {
+          const key = termMap.get(match[0].toLowerCase());
+          if (!key) continue;
+          if (!fragment) fragment = document.createDocumentFragment();
+          if (match.index > last) {
+            fragment.appendChild(document.createTextNode(text.slice(last, match.index)));
+          }
+          if (seen.has(key)) {
+            fragment.appendChild(document.createTextNode(match[0]));
+          } else {
+            const span = document.createElement("span");
+            span.className = "term";
+            span.dataset.term = key;
+            span.tabIndex = 0;
+            span.textContent = match[0];
+            fragment.appendChild(span);
+            seen.add(key);
+          }
+          last = match.index + match[0].length;
+        }
+
+        if (!fragment) continue;
+        fragment.appendChild(document.createTextNode(text.slice(last)));
+        node.parentNode.replaceChild(fragment, node);
+      }
+      root.dataset.glossary = "1";
+    }
+  }
+
+  const termTip = document.createElement("div");
+  termTip.className = "term-tip";
+  termTip.setAttribute("role", "tooltip");
+  termTip.hidden = true;
+  document.body.appendChild(termTip);
+
+  function hideTermTip() {
+    termTip.hidden = true;
+  }
+
+  function appendTipLine(label, text) {
+    const paragraph = document.createElement("p");
+    const strong = document.createElement("b");
+    strong.textContent = label + ": ";
+    paragraph.appendChild(strong);
+    paragraph.appendChild(document.createTextNode(text));
+    termTip.appendChild(paragraph);
+  }
+
+  function showTermTip(term) {
+    const entry = GLOSSARY[term.dataset.term];
+    if (!entry) return;
+    termTip.replaceChildren();
+    const title = document.createElement("strong");
+    title.textContent = entry.title;
+    termTip.appendChild(title);
+
+    const what = document.createElement("p");
+    what.textContent = entry.what;
+    termTip.appendChild(what);
+    appendTipLine("По умолчанию", entry.onByDefault);
+    appendTipLine("Когда помогает", entry.when);
+
+    termTip.hidden = false;
+    const rect = term.getBoundingClientRect();
+    const maxLeft = window.innerWidth - termTip.offsetWidth - 12;
+    const left = Math.max(12, Math.min(rect.left, maxLeft));
+    let top = rect.top - termTip.offsetHeight - 10;
+    if (rect.top < window.innerHeight / 2 || top < 10) {
+      top = rect.bottom + 10;
+    }
+    if (top + termTip.offsetHeight > window.innerHeight - 10) {
+      top = Math.max(10, rect.top - termTip.offsetHeight - 10);
+    }
+    termTip.style.left = `${left}px`;
+    termTip.style.top = `${top}px`;
+  }
+
+  document.addEventListener("mouseover", (event) => {
+    const term = event.target.closest(".term");
+    if (term) showTermTip(term);
+  });
+  document.addEventListener("mouseout", (event) => {
+    const term = event.target.closest(".term");
+    if (term && !term.contains(event.relatedTarget)) hideTermTip();
+  });
+  document.addEventListener("focusin", (event) => {
+    const term = event.target.closest(".term");
+    if (term) showTermTip(term);
+  });
+  document.addEventListener("focusout", () => hideTermTip());
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".term")) hideTermTip();
+  });
+  window.addEventListener("scroll", hideTermTip, { passive: true });
+
   function setSolved(taskId, solved) {
     const badge = document.getElementById("solved-badge");
     const button = document.getElementById("solve-btn");
@@ -164,6 +309,7 @@
         note.className = "solution-note rich";
         note.innerHTML = solution.note;
         box.appendChild(note);
+        applyGlossary(note);
       }
 
       if (solution.rubric && solution.rubric.length) {
@@ -224,6 +370,8 @@
       }
     }
   });
+
+  applyGlossary();
 
   if (window.location.hash === "#solution") {
     const button = document.getElementById("solution-btn");

@@ -755,7 +755,11 @@ THEORY_PAGES: list[dict[str, Any]] = [
                 "в PostgreSQL нет встроенного алгоритма: нужен recursive CTE с накоплением стоимости "
                 "или расширение.</p>"
             )),
-            ("KNN через LATERAL", code(
+            ("KNN через LATERAL", (
+                "<p>KNN (k-nearest neighbors) ищет k ближайших объектов по метрике расстояния. "
+                "Для скалярного расстояния в PostgreSQL можно обойтись <code>ORDER BY ... LIMIT</code>, "
+                "но без подходящего индекса это полный перебор и сортировка всех строк.</p>"
+                + code(
                 "SELECT c.id, p.id AS product_id, p.unit_price\n"
                 "FROM ecommerce.customers c\n"
                 "CROSS JOIN LATERAL (\n"
@@ -764,6 +768,7 @@ THEORY_PAGES: list[dict[str, Any]] = [
                 "    ORDER BY abs(p.unit_price - (1000 + c.id * 10))\n"
                 "    LIMIT 3\n"
                 ") p;"
+                )
             )),
             ("GROUPING SETS", code(
                 "SELECT status, date_trunc('month', created_at) AS month, count(*)\n"
