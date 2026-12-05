@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Схемы — SQL Course Lab{% endblock %}
+{% block content %}
+<section class="page-head">
+  <span class="eyebrow">Схемы</span>
+  <h1>Четыре домена, на которых работает курс</h1>
+  <p class="lead">Данные синтетические и детерминированные. У каждой таблицы есть назначение, ключи и связи; размеры — профиль Small, чтобы задачи выполнялись за секунды.</p>
+</section>
+
+{% if not db_status.ready %}
+<section class="notice notice-warn">
+  <strong>Схемы ещё создаются.</strong>
+  <span>Обновите страницу через несколько секунд. Если ошибка сохраняется — откройте <code>/api/course/health</code>.</span>
+  {% if db_status.error %}<details><summary>Ошибка</summary><pre>{{ db_status.error }}</pre></details>{% endif %}
+</section>
+{% endif %}
+
+<div class="schema-grid">
+  {% for schema in schemas %}
+  <article class="schema-card">
+    <div class="schema-card-head">
+      <div>
+        <span class="eyebrow">{{ schema.tagline }}</span>
+        <h2>{{ schema.title }}</h2>
+      </div>
+      <span class="schema-count">{{ schema.table_count }} таблиц</span>
+    </div>
+    <p>{{ schema.description }}</p>
+    <div class="schema-stats">
+      <span><strong>{{ schema.rows }}</strong> строк всего</span>
+      <span><strong>{{ schema.counts | length }}</strong> таблиц с данными</span>
+    </div>
+    <div class="schema-tables">
+      {% for table, rows in schema.counts.items() %}
+      <span class="chip"><code>{{ table }}</code> <em>{{ rows }}</em></span>
+      {% endfor %}
+    </div>
+    <a class="card-link" href="/schemas/{{ schema.name }}">Открыть схему →</a>
+  </article>
+  {% endfor %}
+</div>
+
+<section class="section-head">
+  <div>
+    <span class="eyebrow">Связи</span>
+    <h2>Как устроены домены</h2>
+  </div>
+</section>
+
+<div class="domain-notes">
+  <article>
+    <h3>E-commerce</h3>
+    <p>Клиент → заказы → позиции → товары. Оплаты и возвраты — отдельные факты, поэтому выручка и оплаченная сумма не одно и то же. Категории — M:N, дерево через <code>parent_id</code>.</p>
+  </article>
+  <article>
+    <h3>HR</h3>
+    <p>Сотрудник → отдел и должность, история занятости и ставок — интервалами. Начисления <code>salaries</code> отделены от договорной ставки <code>salary_history</code>.</p>
+  </article>
+  <article>
+    <h3>Fintech</h3>
+    <p>Счёт → операции → проводки. Каждая завершённая операция даёт сбалансированные debit/credit по одной валюте. Курсы валют — отдельная таблица.</p>
+  </article>
+  <article>
+    <h3>Logistics</h3>
+    <p>Перевозка → посылки и события. <code>event_time</code> отличается от <code>ingestion_time</code>; последнее событие определяется временем и <code>id</code>.</p>
+  </article>
+</div>
+{% endblock %}

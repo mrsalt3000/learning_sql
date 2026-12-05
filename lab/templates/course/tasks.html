@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Задачник — SQL Course Lab{% endblock %}
+{% block content %}
+<section class="page-head">
+  <span class="eyebrow">Задачник</span>
+  <h1>120 задач: SQL, проектирование, диагностика</h1>
+  <p class="lead">SQL-задачи проверяются выполнением и сравнением с эталоном. Проектирование и производительность оцениваются по рубрике — как на ревью.</p>
+</section>
+
+<nav class="filter-tabs" aria-label="Уровень">
+  <a href="/tasks?type={{ filter_type or '' }}" class="{{ 'active' if not filter_level else '' }}">Все <span>{{ stats.total }}</span></a>
+  {% for level in LEVELS %}
+  <a href="/tasks?level={{ level.id }}&type={{ filter_type or '' }}"
+     class="{{ 'active' if filter_level == level.id else '' }}">
+    {{ level.title }} <span>{{ level_progress[level.id].total }}</span>
+  </a>
+  {% endfor %}
+</nav>
+
+<nav class="filter-chips" aria-label="Тип задачи">
+  <a href="/tasks?level={{ filter_level or '' }}" class="{{ 'active' if not filter_type else '' }}">Все типы</a>
+  {% for type_id, type_label in TYPE_LABELS.items() %}
+  <a href="/tasks?level={{ filter_level or '' }}&type={{ type_id }}"
+     class="{{ 'active' if filter_type == type_id else '' }}">{{ type_label }}</a>
+  {% endfor %}
+</nav>
+
+<div class="list-meta">
+  <span>Найдено: <strong>{{ tasks | length }}</strong></span>
+  <span>Решено на уровне: <strong>{{ (tasks | selectattr('id', 'in', solved) | list | length) }}</strong></span>
+</div>
+
+<div class="task-table">
+  {% for task in tasks %}
+  <a class="task-row {{ 'is-solved' if task.id in solved else '' }}" href="/tasks/{{ task.id }}">
+    <div class="task-row-main">
+      <div class="task-row-badges">
+        <span class="badge badge-{{ task.level }}">{{ LEVEL_LABELS[task.level] }}</span>
+        <span class="badge badge-type">{{ task.type_label }}</span>
+        {% if task.id in solved %}<span class="badge badge-solved">решено</span>{% endif %}
+      </div>
+      <h3>{{ task.title }}</h3>
+      <p>{{ task.summary }}</p>
+    </div>
+    <div class="task-row-side">
+      <span class="module-label">Модуль {{ "%02d" | format(task.module) }}</span>
+      <span class="muted">{{ task.module_title }}</span>
+      <span class="difficulty" title="Сложность">{% for i in range(1, 6) %}<i class="{{ 'on' if i <= task.difficulty else '' }}"></i>{% endfor %}</span>
+    </div>
+  </a>
+  {% else %}
+  <div class="empty">По этим фильтрам задач нет.</div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Теория — SQL Course Lab{% endblock %}
+{% block content %}
+<section class="page-head">
+  <span class="eyebrow">Теория</span>
+  <h1>16 модулей: механика, PostgreSQL-специфика, ошибки</h1>
+  <p class="lead">Каждая страница отвечает на вопросы «что это», «зачем», «когда включается» и «где ломается». Задачи ссылаются на эти разделы.</p>
+</section>
+
+{% for level in LEVELS %}
+<section class="module-block">
+  <div class="module-block-head">
+    <h3><span class="badge badge-{{ level.color }}">{{ level.title }}</span> · {{ level.subtitle }}</h3>
+    <span class="muted">{{ level.description }}</span>
+  </div>
+  <div class="theory-grid">
+    {% for page in pages if page.level == level.id %}
+    <a class="theory-card" href="/theory/{{ page.slug }}">
+      <div class="theory-card-top">
+        <span class="module-num">{{ "%02d" | format(page.module) }}</span>
+        <span class="muted">{{ page.read }}</span>
+      </div>
+      <h3>{{ page.title }}</h3>
+      <p>{{ page.summary }}</p>
+      <div class="topic-row">
+        {% for topic in page.topics[:4] %}<span class="chip">{{ topic }}</span>{% endfor %}
+      </div>
+      <span class="card-link">Читать →</span>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+
+<section class="section-head">
+  <div>
+    <span class="eyebrow">Справочники</span>
+    <h2>Быстрый доступ</h2>
+  </div>
+</section>
+
+<div class="two-col">
+  <a class="reference-card" href="/theory/glossary">
+    <h3>Словарь терминов</h3>
+    <p>{{ glossary.summary }}</p>
+    <span>{{ glossary.sections[0][1] | length }} символов определений →</span>
+  </a>
+  <a class="reference-card" href="/theory/antipatterns">
+    <h3>Антипаттерны</h3>
+    <p>{{ antipatterns.summary }}</p>
+    <span>Ошибка → последствие → исправление →</span>
+  </a>
+</div>
+{% endblock %}

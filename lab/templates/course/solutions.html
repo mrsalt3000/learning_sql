@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Решебник — SQL Course Lab{% endblock %}
+{% block content %}
+<section class="page-head">
+  <span class="eyebrow">Решебник</span>
+  <h1>Разборы всех 120 задач</h1>
+  <p class="lead">Решение не лежит на виду: откройте задачу и нажмите «Показать решение». SQL-задачи можно сразу вставить в редактор и проверить.</p>
+</section>
+
+<div class="solutions-grid">
+  {% for module, items in by_module %}
+  <section class="solution-module">
+    <div class="solution-module-head">
+      <div>
+        <span class="eyebrow">Модуль {{ "%02d" | format(module.n) }}</span>
+        <h2>{{ module.title }}</h2>
+      </div>
+      <span class="badge badge-{{ module.level }}">{{ LEVEL_LABELS[module.level] }}</span>
+    </div>
+    <div class="solution-list">
+      {% for task in items %}
+      <a class="solution-row" href="/tasks/{{ task.id }}#solution">
+        <span class="solution-type">{{ task.type_label }}</span>
+        <span>{{ task.title }}</span>
+        <span class="muted">→</span>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

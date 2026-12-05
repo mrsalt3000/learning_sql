@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SQL Course Lab{% endblock %}</title>
+  <link rel="stylesheet" href="/static/course.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">
+      <span class="brand-mark">SQL</span>
+      <span class="brand-text">
+        <strong>SQL Course Lab</strong>
+        <small>PostgreSQL · от Junior до Expert</small>
+      </span>
+    </a>
+    <nav class="nav">
+      <a href="/" class="{{ 'active' if active == 'index' else '' }}">Обзор</a>
+      <a href="/theory" class="{{ 'active' if active == 'theory' else '' }}">Теория</a>
+      <a href="/tasks" class="{{ 'active' if active == 'tasks' else '' }}">Задачник</a>
+      <a href="/schemas" class="{{ 'active' if active == 'schemas' else '' }}">Схемы</a>
+      <a href="/solutions" class="{{ 'active' if active == 'solutions' else '' }}">Решебник</a>
+      <a href="/lab" class="nav-lab">Практикум индексов</a>
+    </nav>
+  </header>
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <span>16 модулей · 120 задач · 4 схемы · PostgreSQL 16</span>
+    <span>учебный стенд: данные синтетические, пароли только для локальной практики</span>
+  </footer>
+
+  <script src="/static/course.js"></script>
+</body>
+</html>

@@ -124,6 +124,7 @@ a { color: var(--accent-2); }
   justify-content: center;
   gap: 8px;
   border-radius: 10px;
+  text-decoration: none;
   border: 1px solid transparent;
   padding: 8px 14px;
   font-size: 13px;

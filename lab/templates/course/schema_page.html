@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ schema.title }} — схемы SQL Course Lab{% endblock %}
+{% block content %}
+<a class="back" href="/schemas">← все схемы</a>
+
+<section class="schema-hero">
+  <div>
+    <span class="eyebrow">{{ schema.tagline }}</span>
+    <h1>{{ schema.title }}</h1>
+    <p>{{ schema.description }}</p>
+  </div>
+  <div class="schema-hero-stats">
+    <span><strong>{{ details.tables | length }}</strong> таблиц</span>
+    <span><strong>{{ details.tables | sum(attribute='rows') }}</strong> строк</span>
+  </div>
+</section>
+
+<div class="schema-table-grid">
+  {% for table in details.tables %}
+  <article class="table-card">
+    <div class="table-card-head">
+      <h3><code>{{ schema.name }}.{{ table.name }}</code></h3>
+      <span class="schema-count">{{ table.rows }} строк</span>
+    </div>
+    {% if table.purpose %}<p class="table-purpose">{{ table.purpose }}</p>{% endif %}
+    <div class="table-wrap">
+      <table class="columns-table">
+        <thead><tr><th>Столбец</th><th>Тип</th><th>NULL</th><th>Ключ</th></tr></thead>
+        <tbody>
+          {% for column in table.columns %}
+          <tr>
+            <td><code>{{ column.name }}</code></td>
+            <td class="muted">{{ column.type }}</td>
+            <td>{% if column.nullable %}да{% else %}нет{% endif %}</td>
+            <td>
+              {% if column.name in table.primary %}<span class="key key-pk">PK</span>{% endif %}
+              {% for fk in table.foreign if fk.column == column.name %}
+              <span class="key key-fk">FK → {{ fk.ref_table }}.{{ fk.ref_column }}</span>
+              {% endfor %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <pre class="mini-sql"><code>SELECT * FROM {{ schema.name }}.{{ table.name }} LIMIT 5;</code></pre>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

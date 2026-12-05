@@ -12,6 +12,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import labdb
 from .checks import evaluate
+from .course import db as course_db
+from .course import tasks as course_tasks
+from .course.routes import router as course_router
 from .tasks import SOLUTIONS, get_task, public_tasks
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -19,10 +22,18 @@ STATIC_DIR = BASE_DIR / "static"
 
 DB_ERRORS = (SQLAlchemyError, psycopg.Error)
 
-app = FastAPI(title="SQL Index Lab")
+app = FastAPI(title="SQL Course Lab")
+app.include_router(course_router)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 CHECK_LOCK = threading.Lock()
+
+
+@app.on_event("startup")
+def init_course() -> None:
+    """Создать схемы курса при первом запуске, не роняя портал при ошибке."""
+    course_db.ensure_schema()
+    course_tasks.validate()
 
 
 class CheckRequest(BaseModel):
@@ -48,7 +59,7 @@ def _human_error(exc: Exception) -> str:
     return "PostgreSQL вернул ошибку: " + message
 
 
-@app.get("/")
+@app.get("/lab")
 def index():
     return FileResponse(STATIC_DIR / "index.html")
 

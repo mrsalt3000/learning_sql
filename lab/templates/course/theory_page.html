@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title }} — теория SQL Course Lab{% endblock %}
+{% block content %}
+<a class="back" href="{{ back_url }}">{{ back_label }}</a>
+
+<section class="theory-hero">
+  <div>
+    <span class="eyebrow">{{ page.kicker }}</span>
+    <h1>{{ page.title }}</h1>
+    <p>{{ page.summary }}</p>
+  </div>
+  <span class="theory-read">{{ page.read }}</span>
+</section>
+
+<div class="theory-layout">
+  <aside class="theory-side">
+    <a class="theory-all" href="/theory">Все разделы теории</a>
+    {% if page.sections %}
+    <nav class="theory-toc" aria-label="Содержание страницы">
+      {% for section in page.sections %}
+      <a href="#section-{{ loop.index }}">{{ section[0] }}</a>
+      {% endfor %}
+      {% if page.postgres %}<a href="#postgres">PostgreSQL-специфика</a>{% endif %}
+      {% if page.mistakes %}<a href="#mistakes">Типичные ошибки</a>{% endif %}
+      {% if page.checklist %}<a href="#checklist">Чек-лист</a>{% endif %}
+      {% if related %}<a href="#tasks">Задачи по теме</a>{% endif %}
+    </nav>
+    {% endif %}
+  </aside>
+
+  <article class="theory-main">
+    {% if page.goals %}
+    <section class="panel compact">
+      <h2>Цели обучения</h2>
+      <ul class="check-list">{% for goal in page.goals %}<li>{{ goal }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    {% if page.prerequisites %}
+    <section class="panel compact">
+      <h2>Предварительные требования</h2>
+      <ul>{% for item in page.prerequisites %}<li>{{ item }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    {% for section in page.sections %}
+    <section class="panel theory-section" id="section-{{ loop.index }}">
+      <h2>{{ section[0] }}</h2>
+      <div class="rich">{{ section[1] | safe }}</div>
+    </section>
+    {% endfor %}
+
+    {% if page.postgres %}
+    <section class="panel theory-section" id="postgres">
+      <h2>PostgreSQL-специфика</h2>
+      <div class="rich"><p>{{ page.postgres | safe }}</p></div>
+    </section>
+    {% endif %}
+
+    {% if page.mistakes %}
+    <section class="panel theory-section" id="mistakes">
+      <h2>Типичные ошибки</h2>
+      <ul class="mistake-list">{% for item in page.mistakes %}<li>{{ item }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    {% if page.checklist %}
+    <section class="panel theory-section" id="checklist">
+      <h2>Чек-лист усвоения</h2>
+      <ul class="check-list">{% for item in page.checklist %}<li>{{ item }}</li>{% endfor %}</ul>
+      <p class="next-step">{{ page.next_step }}</p>
+    </section>
+    {% endif %}
+
+    {% if related %}
+    <section class="panel theory-section" id="tasks">
+      <h2>Задачи по теме</h2>
+      <div class="related-tasks">
+        {% for task in related %}
+        <a class="related-task" href="/tasks/{{ task.id }}">
+          <span class="badge badge-{{ LEVEL_LABELS[task.level] | lower }}">{{ LEVEL_LABELS[task.level] }}</span>
+          <span>{{ task.title }}</span>
+          <span class="muted">{{ task.type_label }}</span>
+        </a>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+  </article>
+</div>
+{% endblock %}

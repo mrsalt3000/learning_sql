@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}SQL Course Lab — от Junior до Expert{% endblock %}
+{% block content %}
+
+<section class="hero">
+  <div class="hero-copy">
+    <span class="eyebrow">Учебный курс · PostgreSQL 16</span>
+    <h1>SQL: от первого <code>SELECT</code> до эксплуатации PostgreSQL</h1>
+    <p class="lead">
+      16 модулей, 120 задач и четыре учебные схемы. Теория объясняет механику,
+      задачник проверяет SQL живым выполнением, а схемы показывают данные, на которых
+      всё это работает.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="/tasks?level=junior">Начать с Junior</a>
+      <a class="btn" href="/theory">Смотреть теорию</a>
+      <a class="btn btn-ghost" href="/schemas">Учебные схемы</a>
+    </div>
+  </div>
+  <div class="hero-stats">
+    <div class="stat"><strong>{{ stats.total }}</strong><span>задач</span></div>
+    <div class="stat"><strong>{{ stats.modules }}</strong><span>модулей</span></div>
+    <div class="stat"><strong>{{ stats.schemas }}</strong><span>схемы</span></div>
+    <div class="stat"><strong>20</strong><span>заданий в практикуме индексов</span></div>
+  </div>
+</section>
+
+{% if not db_status.ready %}
+<section class="notice notice-warn">
+  <strong>База курса ещё не готова.</strong>
+  <span>Портал откроется, но проверка SQL и схемы будут недоступны, пока PostgreSQL не создаст таблицы.</span>
+  {% if db_status.error %}
+  <details><summary>Показать ошибку</summary><pre>{{ db_status.error }}</pre></details>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="section-head">
+  <div>
+    <span class="eyebrow">Маршрут</span>
+    <h2>Четыре уровня — четыре типа работы</h2>
+  </div>
+  <p class="section-note">Прогресс сохраняется в базе курса и виден на всех страницах.</p>
+</section>
+
+<div class="level-grid">
+  {% for level in LEVELS %}
+  {% set p = progress[level.id] %}
+  <article class="level-card level-{{ level.color }}">
+    <div class="level-top">
+      <span class="badge badge-{{ level.color }}">{{ level.title }}</span>
+      <span class="progress-mini">{{ p.done }} / {{ p.total }}</span>
+    </div>
+    <h3>{{ level.subtitle }}</h3>
+    <p>{{ level.description }}</p>
+    <div class="progress-track"><div class="progress-bar" style="width: {{ (100 * p.done / p.total) | round(1) }}%"></div></div>
+    <a class="level-link" href="/tasks?level={{ level.id }}">Задачи уровня →</a>
+  </article>
+  {% endfor %}
+</div>
+
+<section class="section-head">
+  <div>
+    <span class="eyebrow">Программа</span>
+    <h2>16 модулей</h2>
+  </div>
+  <p class="section-note">Каждый модуль: теория → практика → разбор → чек-лист.</p>
+</section>
+
+{% for level in LEVELS %}
+<section class="module-block">
+  <div class="module-block-head">
+    <h3><span class="badge badge-{{ level.color }}">{{ level.title }}</span></h3>
+    <span class="muted">{{ progress[level.id].done }} из {{ progress[level.id].total }} задач решено</span>
+  </div>
+  <div class="module-grid">
+    {% for module in MODULES if module.level == level.id %}
+    {% set mp = module_progress[module.n] %}
+    <a class="module-card" href="/theory/{{ module.slug }}">
+      <div class="module-card-top">
+        <span class="module-num">{{ "%02d" | format(module.n) }}</span>
+        <span class="module-progress">{{ mp.done }}/{{ mp.total }}</span>
+      </div>
+      <h4>{{ module.title }}</h4>
+      <p>{{ module.summary }}</p>
+      <div class="topic-row">
+        {% for topic in module.topics[:3] %}<span class="chip">{{ topic }}</span>{% endfor %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+
+<section class="section-head">
+  <div>
+    <span class="eyebrow">Как это работает</span>
+    <h2>Три опоры курса</h2>
+  </div>
+</section>
+
+<div class="pillar-grid">
+  <article class="pillar">
+    <span class="pillar-icon">01</span>
+    <h3>Теория</h3>
+    <p>Механика PostgreSQL: почему запрос работает именно так, где ловушка и что проверять в плане. У каждой задачи есть свой короткий теоретический блок.</p>
+    <a href="/theory">16 страниц теории →</a>
+  </article>
+  <article class="pillar">
+    <span class="pillar-icon">02</span>
+    <h3>Практика</h3>
+    <p>SQL-задачи проверяются выполнением: сравниваются столбцы, типы, значения и порядок. Задачи на проектирование и диагностику оцениваются по рубрике.</p>
+    <a href="/tasks">Открыть задачник →</a>
+  </article>
+  <article class="pillar">
+    <span class="pillar-icon">03</span>
+    <h3>Схемы</h3>
+    <p>Четыре домена: ecommerce, hr, fintech, logistics. У каждой таблицы — назначение, ключи и связи. Данные детерминированы и воспроизводимы.</p>
+    <a href="/schemas">Изучить схемы →</a>
+  </article>
+</div>
+
+<section class="lab-banner">
+  <div>
+    <span class="eyebrow">Отдельный стенд</span>
+    <h2>20 заданий по индексам на 16 млн строк</h2>
+    <p>Практикум по B-tree, GIN, GiST, BRIN и Bloom с реальными планами и замером времени. Данные — в отдельной схеме <code>public</code>.</p>
+  </div>
+  <a class="btn btn-primary" href="/lab">Открыть практикум →</a>
+</section>
+
+{% endblock %}

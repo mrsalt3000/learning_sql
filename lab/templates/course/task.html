@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}{{ task.title }} — SQL Course Lab{% endblock %}
+{% block content %}
+<a class="back" href="/tasks?level={{ task.level }}">← к задачам уровня {{ LEVEL_LABELS[task.level] }}</a>
+
+<section class="task-head">
+  <div class="task-badges">
+    <span class="badge badge-{{ task.level }}">{{ LEVEL_LABELS[task.level] }}</span>
+    <span class="badge badge-type">{{ task.type_label }}</span>
+    <span class="badge">Модуль {{ "%02d" | format(task.module) }}</span>
+    <span class="badge {{ 'badge-solved' if solved else 'badge-muted' }}" id="solved-badge" {{ 'hidden' if not solved }}>решено</span>
+  </div>
+  <h1>{{ task.title }}</h1>
+  <p class="lead">{{ task.summary }}</p>
+  <div class="task-meta">
+    <span>Сложность <span class="difficulty">{% for i in range(1, 6) %}<i class="{{ 'on' if i <= task.difficulty else '' }}"></i>{% endfor %}</span></span>
+    <span>Тип: {{ task.type_label }}</span>
+    {% if theory %}<a href="/theory/{{ theory.slug }}?from=/tasks/{{ task.id }}">Теория модуля: {{ theory.title }} →</a>{% endif %}
+  </div>
+  <div class="table-chips">
+    {% for table in task.tables %}
+    {% set parts = table.split('.') %}
+    <a href="/schemas/{{ parts[0] }}"><code>{{ table }}</code></a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="panel theory-block">
+  <h2>Теория перед задачей</h2>
+  <div class="rich">{{ task.theory | safe }}</div>
+</section>
+
+<section class="panel">
+  <h2>Условие</h2>
+  <div class="rich">{{ task.condition | safe }}</div>
+</section>
+
+{% if task.hints %}
+<section class="panel hints">
+  <h2>Подсказки</h2>
+  {% for hint in task.hints %}
+  <details>
+    <summary>Подсказка {{ loop.index }}</summary>
+    <div class="rich">{{ hint | safe }}</div>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if task.mode == 'sql' %}
+<section class="panel checker">
+  <h2>Проверить SQL</h2>
+  <p class="hint">Запрос выполняется в режиме read-only. Сравниваются имена столбцов, типы, значения и, если требуется, порядок строк.</p>
+  <textarea id="sql-input" class="sql-input" rows="12" spellcheck="false" placeholder="SELECT ..."></textarea>
+  <div class="checker-actions">
+    <button class="btn btn-primary" id="check-btn" type="button" data-task-id="{{ task.id }}">Проверить</button>
+    <button class="btn btn-ghost" id="clear-check" type="button">Очистить</button>
+  </div>
+  <div id="check-result" class="check-result" hidden></div>
+</section>
+{% else %}
+<section class="panel rubric">
+  <h2>Рубрика оценки</h2>
+  <p class="hint">У этой задачи нет автопроверки: результат оценивается по критериям, как на ревью.</p>
+  <ul class="check-list">{% for item in task.rubric %}<li>{{ item }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section class="panel solution-panel">
+  <h2>Разбор</h2>
+  <div class="solution-actions">
+    <button class="btn" id="solution-btn" type="button" data-task-id="{{ task.id }}">Показать решение</button>
+    <button class="btn btn-ghost" id="copy-solution" type="button" hidden>Копировать SQL</button>
+  </div>
+  <div id="solution-box" class="solution-box" hidden></div>
+  <p class="hint">Сначала попробуйте сами: разбор открывается по явному действию.</p>
+</section>
+
+<div class="task-actions">
+  <button class="btn {{ 'btn-ghost' if solved else 'btn-primary' }}" id="solve-btn"
+          data-task-id="{{ task.id }}" data-solved="{{ 'true' if solved else 'false' }}">
+    {{ 'Снять отметку' if solved else 'Отметить решённой' }}
+  </button>
+  <a class="btn" href="/solutions">Весь решебник</a>
+</div>
+{% endblock %}
