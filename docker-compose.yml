@@ -11,15 +11,21 @@ services:
     command:
       - postgres
       - -c
-      - shared_buffers=512MB
+      - shared_buffers=256MB
       - -c
-      - effective_cache_size=2GB
+      - effective_cache_size=512MB
       - -c
-      - work_mem=32MB
+      - work_mem=8MB
       - -c
-      - maintenance_work_mem=768MB
+      - maintenance_work_mem=256MB
       - -c
-      - max_parallel_workers_per_gather=2
+      - max_parallel_workers_per_gather=0
+      - -c
+      - max_parallel_workers=0
+      - -c
+      - max_worker_processes=4
+    cpus: "1.5"
+    mem_limit: 2g
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
@@ -44,6 +50,8 @@ services:
       DATABASE_URL: postgresql+psycopg://shop:shop@db:5432/shop
     ports:
       - "127.0.0.1:8000:8000"
+    volumes:
+      - ./db/init:/app/db-init:ro
     depends_on:
       db:
         condition: service_healthy

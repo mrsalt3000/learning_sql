@@ -87,6 +87,15 @@
     </div>
   </div>
 
+  <div id="reload-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="reload-title" hidden>
+    <h2 id="reload-title">Перезалить базу?</h2>
+    <p>Таблицы будут удалены и сгенерированы заново: ~16.1 млн строк. Все созданные индексы и эксперименты пропадут, активные запросы и Jupyter-сессии отключатся. Обычно это занимает 5–8 минут.</p>
+    <div class="modal-actions">
+      <button id="reload-cancel" class="btn btn-ghost" type="button">Отмена</button>
+      <button id="reload-confirm" class="btn btn-danger" type="button">Перезалить</button>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" hidden></div>
 
   <script src="/static/app.js"></script>

@@ -3,6 +3,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
+import time
+import traceback
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import create_engine
@@ -11,6 +15,7 @@ from sqlalchemy.pool import NullPool
 DATABASE_URL = os.environ.get(
     "DATABASE_URL", "postgresql+psycopg://shop:shop@localhost:5433/shop"
 )
+DB_INIT_DIR = Path(os.environ.get("DB_INIT_DIR", "/app/db-init"))
 
 engine = create_engine(DATABASE_URL, poolclass=NullPool, future=True)
 ddl_engine = create_engine(
@@ -305,9 +310,8 @@ def _json_safe(value):
     return str(value)
 
 
-def run_sandbox_query(statement: str) -> dict[str, Any]:
-    """SELECT/WITH: вернуть строки (до 500) и план того же запроса."""
-    wrapped = f"SELECT * FROM ({statement}) AS sandbox_q LIMIT 501"
+def run_sandbox_query(statement: str, limit: int = 500) -> dict[str, Any]:
+    wrapped = f"SELECT * FROM ({statement}) AS sandbox_q LIMIT {int(limit) + 1}"
     with sandbox_engine.connect() as conn:
         with conn.connection.cursor() as cur:
             cur.execute("SET statement_timeout = '30s'")
@@ -317,8 +321,8 @@ def run_sandbox_query(statement: str) -> dict[str, Any]:
             cur.execute(wrapped)
             columns = [description.name for description in (cur.description or [])]
             rows = cur.fetchall()
-            truncated = len(rows) > 500
-            rows = rows[:500]
+            truncated = len(rows) > limit
+            rows = rows[:limit]
             cur.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + statement)
             raw = cur.fetchone()[0]
     data = raw if isinstance(raw, (dict, list)) else json.loads(raw)
@@ -339,6 +343,198 @@ def run_sandbox_query(statement: str) -> dict[str, Any]:
         "plan": root,
         "raw_plan": doc,
     }
+
+
+def drop_index(name: str) -> None:
+    with ddl_engine.connect() as conn:
+        with conn.connection.cursor() as cur:
+            cur.execute("SET statement_timeout = '60s'")
+            cur.execute("SET lock_timeout = '10s'")
+            cur.execute(f"DROP INDEX IF EXISTS public.{_quote_ident(name)}")
+
+
+def compare_queries(
+    sql_a: str, sql_b: str, index_sql: str | None = None
+) -> dict[str, Any]:
+    kind_a, statement_a = validate_free_sql(sql_a)
+    if kind_a != "query":
+        raise LabError("Запрос A должен быть SELECT или WITH.")
+    kind_b, statement_b = validate_free_sql(sql_b)
+    if kind_b != "query":
+        raise LabError("Запрос B должен быть SELECT или WITH.")
+
+    index_statement = None
+    if index_sql and index_sql.strip():
+        index_statement = validate_ddl(index_sql)
+
+    before = {item["name"] for item in index_catalog()}
+    baseline = run_sandbox_query(statement_a, limit=50)
+    created = None
+    dropped = False
+    try:
+        if index_statement:
+            run_ddl(index_statement)
+            after = index_catalog()
+            new_indexes = [item for item in after if item["name"] not in before]
+            if not new_indexes:
+                raise LabError(
+                    "Индекс не создан: возможно, он уже существует. "
+                    "Задайте другое имя индекса."
+                )
+            created = new_indexes[0]
+        optimized = run_sandbox_query(statement_b, limit=50)
+    finally:
+        if created is not None:
+            try:
+                drop_index(created["name"])
+                dropped = True
+            except Exception:  # noqa: BLE001 - индекс мог исчезнуть/занят
+                traceback.print_exc()
+
+    baseline_ms = float((baseline.get("metrics") or {}).get("execution_ms") or 0)
+    optimized_ms = float((optimized.get("metrics") or {}).get("execution_ms") or 0)
+    speedup = round(baseline_ms / optimized_ms, 2) if optimized_ms > 0 else None
+
+    return {
+        "kind": "compare",
+        "baseline": baseline,
+        "optimized": optimized,
+        "index": created,
+        "index_dropped": dropped,
+        "speedup": speedup,
+    }
+
+
+RELOAD_STATE: dict[str, Any] = {
+    "running": False,
+    "step": 0,
+    "total": 0,
+    "label": "",
+    "started_at": None,
+    "finished_at": None,
+    "duration_ms": None,
+    "error": None,
+}
+RELOAD_STATE_LOCK = threading.Lock()
+
+
+def _reload_update(**changes: Any) -> None:
+    with RELOAD_STATE_LOCK:
+        RELOAD_STATE.update(changes)
+
+
+def reload_status() -> dict[str, Any]:
+    with RELOAD_STATE_LOCK:
+        state = dict(RELOAD_STATE)
+    total = int(state.get("total") or 0)
+    step = int(state.get("step") or 0)
+    state["percent"] = min(100, round(step * 100 / total)) if total else 0
+    if state.get("running") and state.get("started_at"):
+        state["elapsed_ms"] = int((time.time() - state["started_at"]) * 1000)
+    else:
+        state["elapsed_ms"] = state.get("duration_ms")
+    return state
+
+
+def start_database_reload() -> dict[str, Any]:
+    with RELOAD_STATE_LOCK:
+        if RELOAD_STATE["running"]:
+            raise LabError("Перезаливка базы уже идёт.")
+        RELOAD_STATE.update(
+            running=True,
+            step=0,
+            total=0,
+            label="Подготовка",
+            started_at=time.time(),
+            finished_at=None,
+            duration_ms=None,
+            error=None,
+        )
+    threading.Thread(target=_reload_worker, daemon=True).start()
+    return reload_status()
+
+
+def _reload_label(statement: str) -> str:
+    text = statement.strip()
+    match = re.match(r"INSERT\s+INTO\s+([a-z_]+)", text, re.IGNORECASE)
+    if match:
+        return {
+            "customers": "Клиенты",
+            "products": "Товары",
+            "orders": "Заказы",
+            "order_items": "Позиции заказов",
+            "events": "События",
+            "reservations": "Бронирования",
+        }.get(match.group(1).lower(), match.group(1))
+    upper = text.upper()
+    if upper.startswith("CREATE EXTENSION"):
+        return "Расширения"
+    if upper.startswith("CREATE TABLE"):
+        return "Схема: таблицы"
+    if upper.startswith("UPDATE PRODUCTS"):
+        return "Атрибуты и теги"
+    if upper.startswith("UPDATE CUSTOMERS"):
+        return "IP-адреса"
+    if upper.startswith("VACUUM"):
+        return "VACUUM ANALYZE"
+    if upper.startswith("SELECT SETSEED"):
+        return "Инициализация seed"
+    if upper.startswith("SET "):
+        return "Настройки сессии"
+    return "SQL"
+
+
+def _reload_worker() -> None:
+    started = time.time()
+    try:
+        schema_statements = split_sql_statements(
+            (DB_INIT_DIR / "01_schema.sql").read_text(encoding="utf-8")
+        )
+        seed_statements = split_sql_statements(
+            (DB_INIT_DIR / "02_seed.sql").read_text(encoding="utf-8")
+        )
+        total = 1 + len(schema_statements) + len(seed_statements)
+        _reload_update(total=total, label="Отключение клиентов")
+
+        with ddl_engine.connect() as conn:
+            with conn.connection.cursor() as cur:
+                cur.execute("SET statement_timeout = 0")
+                cur.execute("SET lock_timeout = '30s'")
+                # Перезаливка означает полный сброс: отключаем клиентов,
+                # чтобы DROP TABLE не ждал открытых транзакций.
+                cur.execute(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+                )
+                cur.execute(
+                    "DROP TABLE IF EXISTS order_items, events, reservations, "
+                    "orders, products, customers, categories CASCADE"
+                )
+                done = 1
+                _reload_update(step=done, label="Удаление старых таблиц")
+
+                for statement in schema_statements + seed_statements:
+                    _reload_update(label=_reload_label(statement))
+                    cur.execute(statement)
+                    done += 1
+                    _reload_update(step=done)
+
+        _reload_update(
+            running=False,
+            step=total,
+            label="Готово",
+            finished_at=time.time(),
+            duration_ms=int((time.time() - started) * 1000),
+        )
+    except Exception as exc:  # noqa: BLE001 - состояние должно быть видно в UI
+        traceback.print_exc()
+        _reload_update(
+            running=False,
+            label="Ошибка",
+            error=f"{type(exc).__name__}: {exc}",
+            finished_at=time.time(),
+            duration_ms=int((time.time() - started) * 1000),
+        )
 
 
 def index_catalog(names: list[str] | None = None) -> list[dict[str, Any]]:

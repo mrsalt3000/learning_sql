@@ -45,6 +45,17 @@ class SandboxRequest(BaseModel):
     sql: str
 
 
+class CompareRequest(BaseModel):
+    sql_a: str
+    sql_b: str
+    index_sql: str | None = None
+
+
+def _ensure_not_reloading() -> None:
+    if labdb.reload_status().get("running"):
+        raise HTTPException(409, "База перезаливается. Дождитесь завершения.")
+
+
 def _human_error(exc: Exception) -> str:
     message = str(getattr(exc, "orig", exc)).strip()
     lowered = message.lower()
@@ -87,22 +98,49 @@ def api_schema():
 
 @app.post("/api/sandbox")
 def api_sandbox(body: SandboxRequest):
+    _ensure_not_reloading()
     try:
-        kind, statement = labdb.validate_free_sql(body.sql)
-        if kind == "ddl":
-            created = labdb.run_ddl(statement)
-            catalog = labdb.index_catalog([created])
-            return {
-                "kind": "ddl",
-                "message": "Индекс создан",
-                "created_index": created,
-                "index": catalog[0] if catalog else None,
-            }
-        return labdb.run_sandbox_query(statement)
+        with CHECK_LOCK:
+            kind, statement = labdb.validate_free_sql(body.sql)
+            if kind == "ddl":
+                created = labdb.run_ddl(statement)
+                catalog = labdb.index_catalog([created])
+                return {
+                    "kind": "ddl",
+                    "message": "Индекс создан",
+                    "created_index": created,
+                    "index": catalog[0] if catalog else None,
+                }
+            return labdb.run_sandbox_query(statement)
     except labdb.LabError as exc:
         raise HTTPException(400, str(exc)) from exc
     except DB_ERRORS as exc:
         raise HTTPException(400, _human_error(exc)) from exc
+
+
+@app.post("/api/sandbox/compare")
+def api_sandbox_compare(body: CompareRequest):
+    _ensure_not_reloading()
+    try:
+        with CHECK_LOCK:
+            return labdb.compare_queries(body.sql_a, body.sql_b, body.index_sql)
+    except labdb.LabError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except DB_ERRORS as exc:
+        raise HTTPException(400, _human_error(exc)) from exc
+
+
+@app.post("/api/reset-database")
+def api_reset_database():
+    try:
+        return labdb.start_database_reload()
+    except labdb.LabError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/api/reset-database/status")
+def api_reset_database_status():
+    return labdb.reload_status()
 
 
 @app.get("/api/tasks/{task_id}/solution")
@@ -131,6 +169,7 @@ def api_solution(task_id: str):
 
 @app.post("/api/tasks/{task_id}/check")
 def api_check(task_id: str, body: CheckRequest):
+    _ensure_not_reloading()
     task = get_task(task_id)
     if task is None:
         raise HTTPException(404, "Задание не найдено")
@@ -184,6 +223,7 @@ def api_check(task_id: str, body: CheckRequest):
 
 @app.post("/api/reset-indexes")
 def api_reset_indexes():
+    _ensure_not_reloading()
     try:
         dropped = labdb.reset_student_indexes()
         return {"dropped": dropped, "count": len(dropped)}

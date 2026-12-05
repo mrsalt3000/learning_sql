@@ -1,6 +1,13 @@
 const PROGRESS_KEY = "sqlIndexLab.progress.v1";
 const DRAFT_KEY = "sqlIndexLab.drafts.v1";
 const SANDBOX_KEY = "sqlIndexLab.sandbox.v1";
+const COMPARE_KEY = "sqlIndexLab.compare.v1";
+
+const COMPARE_DEFAULTS = {
+  a: "SELECT id, status, total_amount, created_at\nFROM orders\nWHERE customer_id = 4242\nORDER BY created_at DESC\nLIMIT 20;",
+  b: "SELECT id, status, total_amount, created_at\nFROM orders\nWHERE customer_id = 4242\nORDER BY created_at DESC\nLIMIT 20;",
+  index: "CREATE INDEX lab_compare_orders_customer_created ON orders (customer_id, created_at DESC);",
+};
 
 const LEVELS = {
   1: "1 · База",
@@ -32,6 +39,12 @@ const state = {
   })(),
   sandboxResult: null,
   sandboxBusy: false,
+  sandboxCompare: false,
+  compare: { ...COMPARE_DEFAULTS, ...loadJSON(COMPARE_KEY, {}) },
+  compareResult: null,
+  compareBusy: false,
+  reload: null,
+  reloadTimer: null,
   dbOk: false,
   busy: false,
 };
@@ -116,7 +129,22 @@ async function boot() {
   loadSchema();
   state.activeId = state.tasks.find((task) => !state.progress[task.id])?.id || state.tasks[0]?.id;
   renderAll();
+  checkReloadOnBoot();
   setInterval(loadHealth, 15000);
+}
+
+async function checkReloadOnBoot() {
+  try {
+    const data = await api("/api/reset-database/status");
+    if (data.running) {
+      state.reload = data;
+      state.mode = "sandbox";
+      startReloadPolling();
+      renderAll();
+    }
+  } catch {
+    /* база может быть недоступна во время старта */
+  }
 }
 
 async function loadHealth() {
@@ -535,6 +563,10 @@ function renderQuizSelection() {
 
 function renderSandbox() {
   const draft = state.sandboxDraft || "";
+  const reloading = Boolean(state.reload && state.reload.running);
+  const busy = state.sandboxBusy || state.compareBusy || reloading;
+  const compareMode = Boolean(state.sandboxCompare);
+
   $("#workspace").innerHTML = `
     <div class="task-head">
       <div class="task-chips">
@@ -547,64 +579,160 @@ function renderSandbox() {
         <span class="goal-icon">∞</span>
         <div>
           <div class="label">Цель</div>
-          <p>Экспериментировать без задания: писать запросы, создавать индексы и сразу смотреть строки, время и план.</p>
+          <p>Экспериментировать без задания: писать запросы, создавать индексы, сравнивать «до/после» и сразу смотреть строки, время и план.</p>
         </div>
       </div>
     </div>
+    ${renderReloadCard()}
     <section class="situation">
       <h3>Правила песочницы</h3>
       <p>Можно выполнять SELECT/WITH и CREATE INDEX. SELECT работает в read-only транзакции, результат ограничен 500 строками; для каждого запроса снимается EXPLAIN (ANALYZE, BUFFERS). Комментарии -- и /* */ разрешены. Созданные индексы удаляются кнопкой «Сбросить индексы».</p>
+      <div class="sandbox-actions">
+        <button id="reload-db-btn" class="btn btn-danger-ghost" type="button" ${busy ? "disabled" : ""}>Перезалить базу</button>
+        <span class="editor-hint">Удаляет таблицы и генерирует данные заново · 5–8 минут</span>
+      </div>
     </section>
+    <div class="sandbox-tabs" role="tablist" aria-label="Режим песочницы">
+      <button type="button" data-sandbox-view="single" class="${compareMode ? "" : "active"}" ${busy ? "disabled" : ""}>Один запрос</button>
+      <button type="button" data-sandbox-view="compare" class="${compareMode ? "active" : ""}" ${busy ? "disabled" : ""}>Сравнить до/после</button>
+    </div>
+    ${compareMode ? renderCompareForm() : renderSingleSandboxForm(draft, busy)}
+    <div id="${compareMode ? "compare-result" : "sandbox-result"}" class="result-zone"></div>`;
+  bindSandbox();
+  if (compareMode) renderCompareResult();
+  else renderSandboxResult();
+}
+
+function renderSingleSandboxForm(draft, busy) {
+  return `
     <section class="editor-card" aria-label="Редактор свободного режима">
       <div class="editor-head">
         <span class="editor-label"><span class="dot"></span>SQL для эксперимента</span>
         <span class="editor-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> — выполнить</span>
       </div>
       <textarea id="sandbox-editor" spellcheck="false" autocomplete="off" autocapitalize="off"
-                placeholder="SELECT ... или CREATE INDEX ...">${esc(draft)}</textarea>
+                placeholder="SELECT ... или CREATE INDEX ..." ${busy ? "disabled" : ""}>${esc(draft)}</textarea>
       <div class="editor-foot">
         <div class="left">
-          <button id="sandbox-run" class="btn btn-primary" type="button" ${state.sandboxBusy ? "disabled" : ""}>
+          <button id="sandbox-run" class="btn btn-primary" type="button" ${busy ? "disabled" : ""}>
             ${state.sandboxBusy ? "Выполняем…" : "Выполнить"}
           </button>
-          <button id="sandbox-clear" class="btn btn-ghost" type="button" ${state.sandboxBusy ? "disabled" : ""}>Очистить</button>
+          <button id="sandbox-clear" class="btn btn-ghost" type="button" ${busy ? "disabled" : ""}>Очистить</button>
         </div>
         <span class="editor-hint">Комментарии разрешены · результат до 500 строк</span>
       </div>
-    </section>
-    <div id="sandbox-result" class="result-zone"></div>`;
-  bindSandbox();
-  renderSandboxResult();
+    </section>`;
+}
+
+function renderCompareForm() {
+  const compare = state.compare || COMPARE_DEFAULTS;
+  const busy = state.compareBusy || state.sandboxBusy || Boolean(state.reload && state.reload.running);
+  return `
+    <div class="compare-editors">
+      <section class="editor-card" aria-label="Запрос до оптимизации">
+        <div class="editor-head">
+          <span class="editor-label"><span class="dot"></span>Запрос A — до</span>
+        </div>
+        <textarea id="compare-a" spellcheck="false" autocomplete="off" autocapitalize="off"
+                  placeholder="SELECT ..." ${busy ? "disabled" : ""}>${esc(compare.a || "")}</textarea>
+      </section>
+      <section class="editor-card" aria-label="Запрос после оптимизации">
+        <div class="editor-head">
+          <span class="editor-label"><span class="dot"></span>Запрос B — после</span>
+        </div>
+        <textarea id="compare-b" spellcheck="false" autocomplete="off" autocapitalize="off"
+                  placeholder="SELECT ..." ${busy ? "disabled" : ""}>${esc(compare.b || "")}</textarea>
+      </section>
+    </div>
+    <section class="editor-card" aria-label="Индекс для сравнения">
+      <div class="editor-head">
+        <span class="editor-label"><span class="dot"></span>Индекс между замерами — необязательно</span>
+        <span class="editor-hint">Создаётся перед B и удаляется после</span>
+      </div>
+      <textarea id="compare-index" spellcheck="false" autocomplete="off" autocapitalize="off"
+                placeholder="CREATE INDEX ..." ${busy ? "disabled" : ""}>${esc(compare.index || "")}</textarea>
+      <div class="editor-foot">
+        <div class="left">
+          <button id="compare-run" class="btn btn-primary" type="button" ${busy ? "disabled" : ""}>
+            ${state.compareBusy ? "Сравниваем…" : "Сравнить"}
+          </button>
+          <button id="compare-clear" class="btn btn-ghost" type="button" ${busy ? "disabled" : ""}>Очистить</button>
+        </div>
+        <span class="editor-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> — сравнить · результаты до 50 строк</span>
+      </div>
+    </section>`;
 }
 
 function bindSandbox() {
+  document.querySelectorAll("[data-sandbox-view]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const compare = button.dataset.sandboxView === "compare";
+      if (compare !== state.sandboxCompare) {
+        state.sandboxCompare = compare;
+        renderSandbox();
+      }
+    });
+  });
+
+  $("#reload-db-btn")?.addEventListener("click", () => toggleReloadModal(true));
+  $("#reload-retry")?.addEventListener("click", () => toggleReloadModal(true));
+
   const editor = $("#sandbox-editor");
-  if (!editor) return;
-  editor.addEventListener("input", () => {
-    state.sandboxDraft = editor.value;
-    try {
-      localStorage.setItem(SANDBOX_KEY, state.sandboxDraft);
-    } catch {
-      /* private mode */
-    }
-  });
-  editor.addEventListener("keydown", (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-      event.preventDefault();
-      runSandbox();
-    }
-  });
-  $("#sandbox-run")?.addEventListener("click", runSandbox);
-  $("#sandbox-clear")?.addEventListener("click", () => {
-    editor.value = "";
-    state.sandboxDraft = "";
-    try {
-      localStorage.setItem(SANDBOX_KEY, "");
-    } catch {
-      /* private mode */
-    }
-    editor.focus();
-  });
+  if (editor) {
+    editor.addEventListener("input", () => {
+      state.sandboxDraft = editor.value;
+      try {
+        localStorage.setItem(SANDBOX_KEY, state.sandboxDraft);
+      } catch {
+        /* private mode */
+      }
+    });
+    editor.addEventListener("keydown", (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        runSandbox();
+      }
+    });
+    $("#sandbox-run")?.addEventListener("click", runSandbox);
+    $("#sandbox-clear")?.addEventListener("click", () => {
+      editor.value = "";
+      state.sandboxDraft = "";
+      try {
+        localStorage.setItem(SANDBOX_KEY, "");
+      } catch {
+        /* private mode */
+      }
+      editor.focus();
+    });
+  }
+
+  const compareA = $("#compare-a");
+  if (compareA) {
+    const fields = [compareA, $("#compare-b"), $("#compare-index")].filter(Boolean);
+    const saveDrafts = () => {
+      state.compare = {
+        a: compareA.value,
+        b: $("#compare-b")?.value || "",
+        index: $("#compare-index")?.value || "",
+      };
+      saveJSON(COMPARE_KEY, state.compare);
+    };
+    fields.forEach((field) => {
+      field.addEventListener("input", saveDrafts);
+      field.addEventListener("keydown", (event) => {
+        if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+          event.preventDefault();
+          runCompare();
+        }
+      });
+    });
+    $("#compare-run")?.addEventListener("click", runCompare);
+    $("#compare-clear")?.addEventListener("click", () => {
+      state.compare = { a: "", b: "", index: "" };
+      saveJSON(COMPARE_KEY, state.compare);
+      renderSandbox();
+    });
+  }
 }
 
 async function runSandbox() {
@@ -637,6 +765,200 @@ async function runSandbox() {
   }
 }
 
+async function runCompare() {
+  if (state.compareBusy) return;
+  const a = ($("#compare-a")?.value || "").trim();
+  const b = ($("#compare-b")?.value || "").trim();
+  const index = ($("#compare-index")?.value || "").trim();
+  if (!a || !b) {
+    toast("Заполните оба запроса — A и B", true);
+    return;
+  }
+  state.compare = { a, b, index };
+  saveJSON(COMPARE_KEY, state.compare);
+  state.compareBusy = true;
+  const button = $("#compare-run");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Сравниваем…";
+  }
+  try {
+    const result = await api("/api/sandbox/compare", {
+      method: "POST",
+      body: JSON.stringify({ sql_a: a, sql_b: b, index_sql: index || null }),
+    });
+    state.compareResult = result;
+    if (result.index) loadSchema();
+  } catch (error) {
+    state.compareResult = { kind: "error", error: error.message };
+    toast(error.message, true);
+  } finally {
+    state.compareBusy = false;
+    if (state.mode === "sandbox") renderSandbox();
+  }
+}
+
+function renderReloadCard() {
+  const reload = state.reload;
+  if (!reload) return "";
+  const percent = Number.isFinite(Number(reload.percent)) ? Number(reload.percent) : 0;
+  const error = reload.error;
+  return `
+    <section class="reload-card ${error ? "error" : ""}" aria-live="polite">
+      <div class="reload-head">
+        <h3>${error ? "Перезаливка остановлена" : "Перезаливка базы"}</h3>
+        <span id="reload-percent">${percent}%</span>
+      </div>
+      <div class="reload-track"><div id="reload-bar" class="reload-bar" style="width:${percent}%"></div></div>
+      <p id="reload-label">Шаг ${reload.step || 0} из ${reload.total || 0} · ${esc(reload.label || "Подготовка")}</p>
+      <p id="reload-time" class="reload-time">${formatDuration(reload.elapsed_ms)}</p>
+      ${error ? `<p class="reload-error">${esc(error)}</p><button id="reload-retry" class="btn btn-ghost" type="button">Попробовать снова</button>` : ""}
+    </section>`;
+}
+
+function formatDuration(ms) {
+  if (ms === null || ms === undefined) return "";
+  const seconds = Math.max(0, Math.round(Number(ms) / 1000));
+  if (seconds < 60) return `прошло ${seconds} с`;
+  return `прошло ${Math.floor(seconds / 60)} мин ${seconds % 60} с`;
+}
+
+function updateReloadCard(data) {
+  const bar = $("#reload-bar");
+  if (!bar) {
+    if (state.mode === "sandbox") renderSandbox();
+    return;
+  }
+  const percent = Number.isFinite(Number(data.percent)) ? Number(data.percent) : 0;
+  bar.style.width = `${percent}%`;
+  $("#reload-percent").textContent = `${percent}%`;
+  $("#reload-label").textContent = `Шаг ${data.step || 0} из ${data.total || 0} · ${data.label || "Подготовка"}`;
+  $("#reload-time").textContent = formatDuration(data.elapsed_ms);
+}
+
+async function startReload() {
+  toggleReloadModal(false);
+  try {
+    const data = await api("/api/reset-database", { method: "POST", body: "{}" });
+    state.reload = data;
+    state.sandboxResult = null;
+    state.compareResult = null;
+    state.sandboxBusy = false;
+    state.compareBusy = false;
+    startReloadPolling();
+    renderSandbox();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+function startReloadPolling() {
+  if (state.reloadTimer) clearInterval(state.reloadTimer);
+  state.reloadTimer = setInterval(pollReload, 1000);
+}
+
+async function pollReload() {
+  try {
+    const data = await api("/api/reset-database/status");
+    state.reload = data;
+    if (data.running) {
+      updateReloadCard(data);
+      return;
+    }
+    if (state.reloadTimer) clearInterval(state.reloadTimer);
+    state.reloadTimer = null;
+    if (data.error) {
+      toast(data.error, true);
+      if (state.mode === "sandbox") renderSandbox();
+      return;
+    }
+    toast("База перезалита");
+    state.reload = null;
+    state.sandboxResult = null;
+    state.compareResult = null;
+    await loadSchema();
+    loadHealth();
+    if (state.mode === "sandbox") renderSandbox();
+  } catch (error) {
+    // Сервер может быть занят перезаливкой; пробуем на следующем тике.
+  }
+}
+
+function renderCompareResult() {
+  const zone = $("#compare-result");
+  if (!zone) return;
+  const result = state.compareResult;
+  if (!result) {
+    zone.innerHTML = `
+      <div class="sidebar-note" style="max-width:none">
+        <h3>Как читать сравнение</h3>
+        <p>Запрос A выполнится до создания индекса, запрос B — после. Если указать индекс, он будет создан между замерами и удалён после сравнения. Plans и время снимаются отдельно для каждого запроса.</p>
+      </div>`;
+    return;
+  }
+  if (result.kind === "error") {
+    zone.innerHTML = `
+      <article class="result-card">
+        <div class="verdict error">
+          <div class="verdict-icon">!</div>
+          <div><h3>Ошибка сравнения</h3><p>${esc(result.error || "Неизвестная ошибка")}</p></div>
+        </div>
+      </article>`;
+    return;
+  }
+
+  const baseline = result.baseline || {};
+  const optimized = result.optimized || {};
+  const aMs = Number((baseline.metrics || {}).execution_ms || 0);
+  const bMs = Number((optimized.metrics || {}).execution_ms || 0);
+  const speedup = Number(result.speedup || 0);
+  const speedupLabel = speedup >= 10 ? speedup.toFixed(0) : speedup.toFixed(2);
+  let verdict = "Время примерно одинаковое";
+  if (speedup >= 1.1) verdict = `После быстрее в ${speedupLabel}×`;
+  else if (speedup > 0 && speedup <= 0.9) verdict = `После медленнее в ${(1 / speedup).toFixed(2)}×`;
+  const indexNote = result.index
+    ? result.index_dropped
+      ? "Индекс создан на время сравнения и удалён"
+      : "Индекс создан, но удалить не удалось"
+    : "Без нового индекса";
+
+  const panel = (title, data) => `
+    <article class="compare-panel">
+      <div class="compare-head">
+        <span class="chip">${title}</span>
+        <span class="compare-ms">${fmtMs((data.metrics || {}).execution_ms)}</span>
+      </div>
+      <div class="compare-body">
+        <div class="compare-metrics">
+          <div><span>Planning</span><strong>${fmtMs((data.metrics || {}).planning_ms)}</strong></div>
+          <div><span>Строк</span><strong>${nf.format(data.returned_rows || 0)}</strong></div>
+          <div><span>Строк в плане</span><strong>${nf.format((data.metrics || {}).plan_rows || 0)}</strong></div>
+        </div>
+        ${renderPlanSection(data)}
+      </div>
+    </article>`;
+
+  zone.innerHTML = `
+    <div class="compare-summary">
+      <div>
+        <h3>${verdict}</h3>
+        <p>Execution Time: ${fmtMs(aMs)} → ${fmtMs(bMs)}</p>
+      </div>
+      <span class="chip">${indexNote}</span>
+    </div>
+    ${result.index ? `
+      <div class="compare-index">
+        <span class="label">Индекс сравнения</span>
+        <code>${esc(result.index.definition || result.index.name || "")}</code>
+        <span>${esc((result.index.method || "").toUpperCase())} · ${esc(result.index.size || "")}</span>
+      </div>` : ""}
+    <div class="compare-grid">
+      ${panel("A · До", baseline)}
+      ${panel("B · После", optimized)}
+    </div>
+    <p class="table-note">Строки для сравнения ограничены 50; время и планы сняты на полном запросе.</p>`;
+}
+
 function renderSandboxResult() {
   const zone = $("#sandbox-result");
   if (!zone) return;
@@ -645,7 +967,7 @@ function renderSandboxResult() {
     zone.innerHTML = `
       <div class="sidebar-note" style="max-width:none">
         <h3>Здесь появится результат</h3>
-        <p>Выполните SELECT — увидите таблицу, время и дерево плана. Выполните CREATE INDEX — увидите определение и размер индекса. Для сравнения удалите индекс кнопкой «Сбросить индексы».</p>
+        <p>Выполните SELECT — увидите таблицу, время и дерево плана. Выполните CREATE INDEX — увидите определение и размер индекса. Для сравнения откройте вкладку «Сравнить до/после».</p>
       </div>`;
     return;
   }
@@ -1022,13 +1344,19 @@ function bindUI() {
 
   $("#reset-btn").addEventListener("click", () => toggleModal(true));
   $("#confirm-cancel").addEventListener("click", () => toggleModal(false));
-  $("#modal-overlay").addEventListener("click", () => toggleModal(false));
+  $("#reload-cancel").addEventListener("click", () => toggleReloadModal(false));
+  $("#reload-confirm").addEventListener("click", startReload);
+  $("#modal-overlay").addEventListener("click", () => {
+    toggleModal(false);
+    toggleReloadModal(false);
+  });
   $("#confirm-reset").addEventListener("click", resetIndexes);
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       closeSchema();
       toggleModal(false);
+      toggleReloadModal(false);
     }
   });
 }
@@ -1046,9 +1374,17 @@ function closeSchema() {
 }
 
 function toggleModal(open) {
+  if (open) $("#reload-modal").hidden = true;
   $("#modal-overlay").hidden = !open;
   $("#confirm-modal").hidden = !open;
   if (open) $("#confirm-cancel").focus();
+}
+
+function toggleReloadModal(open) {
+  if (open) $("#confirm-modal").hidden = true;
+  $("#modal-overlay").hidden = !open;
+  $("#reload-modal").hidden = !open;
+  if (open) $("#reload-cancel").focus();
 }
 
 async function resetIndexes() {
